@@ -5,6 +5,9 @@ mock_provider "aws" {
       roots = [{ id = "r-test", arn = "arn:aws:organizations::111122223333:root/o-example123/r-test", name = "Root", policy_types = [] }]
     }
   }
+  mock_resource "aws_organizations_organizational_unit" {
+    defaults = { id = "ou-test-11111111" }
+  }
   mock_resource "aws_iam_role" {
     defaults = { arn = "arn:aws:iam::111122223333:role/test" }
   }
