@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars. Git ignores that file.
+account_id      = "111122223333"
+log_bucket_name = "my-landing-zone-logs"
+
+# Creating an account is hard to undo, so start with none.
+accounts = {
+  # dev = { email = "aws-dev@example.com", ou = "Workloads" }
+}

@@ -9,7 +9,12 @@ variable "account_id" {
   type        = string
 }
 
-variable "cloudtrail_bucket_name" {
-  description = "S3 bucket name for CloudTrail logs"
+variable "trail_name" {
+  description = "Name of the organization trail"
+  type        = string
+}
+
+variable "log_bucket_name" {
+  description = "Bucket for CloudTrail and Config logs"
   type        = string
 }

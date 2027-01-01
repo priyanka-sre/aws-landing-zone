@@ -1,10 +1,12 @@
 # Get available AZs in eu-west-1
 data "aws_availability_zones" "available" {
+  #checkov:skip=CKV_AWS_394:Two subnets use the first two zones; pin the zones before real use
   state = "available"
 }
 
 # VPC
 resource "aws_vpc" "main" {
+  #checkov:skip=CKV2_AWS_11:VPC flow logs are listed in the README limits
   cidr_block           = var.vpc_cidr
   enable_dns_support   = true
   enable_dns_hostnames = true
@@ -15,6 +17,11 @@ resource "aws_vpc" "main" {
     Project     = "aws-landing-zone"
     ManagedBy   = "terraform"
   }
+}
+
+# With no rules, the default security group blocks all traffic.
+resource "aws_default_security_group" "main" {
+  vpc_id = aws_vpc.main.id
 }
 
 # Internet Gateway — allows public subnets to reach internet
@@ -30,6 +37,7 @@ resource "aws_internet_gateway" "main" {
 
 # Public Subnets — 2 AZs
 resource "aws_subnet" "public" {
+  #checkov:skip=CKV_AWS_130:These are the public subnets
   count                   = length(var.public_subnets)
   vpc_id                  = aws_vpc.main.id
   cidr_block              = var.public_subnets[count.index]

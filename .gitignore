@@ -30,3 +30,6 @@ Thumbs.db
 # IntelliJ
 .idea/
 *.iml
+
+# Backend settings name your own bucket
+backend.hcl
