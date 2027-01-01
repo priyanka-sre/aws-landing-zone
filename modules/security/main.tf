@@ -1,24 +1,7 @@
 # ─── GUARDDUTY ───────────────────────────────────────────────
 resource "aws_guardduty_detector" "main" {
+  #checkov:skip=CKV2_AWS_3:Covers the management account only, as listed in the README limits
   enable = true
-
-  datasources {
-    s3_logs {
-      enable = true
-    }
-    kubernetes {
-      audit_logs {
-        enable = false
-      }
-    }
-    malware_protection {
-      scan_ec2_instance_with_findings {
-        ebs_volumes {
-          enable = true
-        }
-      }
-    }
-  }
 
   tags = {
     Name        = "${var.environment}-guardduty"
@@ -27,66 +10,25 @@ resource "aws_guardduty_detector" "main" {
   }
 }
 
-# ─── CLOUDTRAIL ──────────────────────────────────────────────
-# S3 bucket policy — allows both CloudTrail AND Config to write logs
-resource "aws_s3_bucket_policy" "cloudtrail" {
-  bucket = var.cloudtrail_bucket_name
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid    = "AWSCloudTrailAclCheck"
-        Effect = "Allow"
-        Principal = { Service = "cloudtrail.amazonaws.com" }
-        Action   = "s3:GetBucketAcl"
-        Resource = "arn:aws:s3:::${var.cloudtrail_bucket_name}"
-      },
-      {
-        Sid    = "AWSCloudTrailWrite"
-        Effect = "Allow"
-        Principal = { Service = "cloudtrail.amazonaws.com" }
-        Action   = "s3:PutObject"
-        Resource = "arn:aws:s3:::${var.cloudtrail_bucket_name}/cloudtrail/AWSLogs/${var.account_id}/*"
-        Condition = {
-          StringEquals = { "s3:x-amz-acl" = "bucket-owner-full-control" }
-        }
-      },
-      {
-        Sid    = "AWSConfigBucketPermissionsCheck"
-        Effect = "Allow"
-        Principal = { Service = "config.amazonaws.com" }
-        Action   = "s3:GetBucketAcl"
-        Resource = "arn:aws:s3:::${var.cloudtrail_bucket_name}"
-      },
-      {
-        Sid    = "AWSConfigBucketExistenceCheck"
-        Effect = "Allow"
-        Principal = { Service = "config.amazonaws.com" }
-        Action   = "s3:ListBucket"
-        Resource = "arn:aws:s3:::${var.cloudtrail_bucket_name}"
-      },
-      {
-        Sid    = "AWSConfigWrite"
-        Effect = "Allow"
-        Principal = { Service = "config.amazonaws.com" }
-        Action   = "s3:PutObject"
-        Resource = "arn:aws:s3:::${var.cloudtrail_bucket_name}/config/AWSLogs/${var.account_id}/*"
-        Condition = {
-          StringEquals = { "s3:x-amz-acl" = "bucket-owner-full-control" }
-        }
-      }
-    ]
-  })
+resource "aws_guardduty_detector_feature" "main" {
+  for_each    = toset(["S3_DATA_EVENTS", "EBS_MALWARE_PROTECTION"])
+  detector_id = aws_guardduty_detector.main.id
+  name        = each.value
+  status      = "ENABLED"
 }
 
-# CloudTrail — records all API activity
+# ─── CLOUDTRAIL ──────────────────────────────────────────────
+# Records API activity in every account of the organization
 resource "aws_cloudtrail" "main" {
-  name                          = "${var.environment}-cloudtrail"
-  s3_bucket_name                = var.cloudtrail_bucket_name
+  #checkov:skip=CKV_AWS_35:Encrypted with SSE-S3; a customer KMS key is listed in the README limits
+  #checkov:skip=CKV_AWS_252:No SNS consumer for log delivery
+  #checkov:skip=CKV2_AWS_10:CloudWatch Logs delivery is listed in the README limits
+  name                          = var.trail_name
+  s3_bucket_name                = var.log_bucket_name
   s3_key_prefix                 = "cloudtrail"
   include_global_service_events = true
   is_multi_region_trail         = true
+  is_organization_trail         = true
   enable_log_file_validation    = true
 
   event_selector {
@@ -95,12 +37,10 @@ resource "aws_cloudtrail" "main" {
   }
 
   tags = {
-    Name        = "${var.environment}-cloudtrail"
+    Name        = var.trail_name
     Environment = var.environment
     ManagedBy   = "terraform"
   }
-
-  depends_on = [aws_s3_bucket_policy.cloudtrail]
 }
 
 # ─── AWS CONFIG ──────────────────────────────────────────────
@@ -130,6 +70,29 @@ resource "aws_iam_role_policy_attachment" "config" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWS_ConfigRole"
 }
 
+# The managed policy does not include the log bucket, so Config needs this to deliver.
+resource "aws_iam_role_policy" "config_delivery" {
+  name = "write-to-log-bucket"
+  role = aws_iam_role.config.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect    = "Allow"
+        Action    = "s3:PutObject"
+        Resource  = "arn:aws:s3:::${var.log_bucket_name}/config/AWSLogs/${var.account_id}/*"
+        Condition = { StringEquals = { "s3:x-amz-acl" = "bucket-owner-full-control" } }
+      },
+      {
+        Effect   = "Allow"
+        Action   = "s3:GetBucketAcl"
+        Resource = "arn:aws:s3:::${var.log_bucket_name}"
+      },
+    ]
+  })
+}
+
 resource "aws_config_configuration_recorder" "main" {
   name     = "${var.environment}-config-recorder"
   role_arn = aws_iam_role.config.arn
@@ -142,10 +105,10 @@ resource "aws_config_configuration_recorder" "main" {
 
 resource "aws_config_delivery_channel" "main" {
   name           = "${var.environment}-config-channel"
-  s3_bucket_name = var.cloudtrail_bucket_name
+  s3_bucket_name = var.log_bucket_name
   s3_key_prefix  = "config"
 
-  depends_on = [aws_config_configuration_recorder.main]
+  depends_on = [aws_config_configuration_recorder.main, aws_iam_role_policy.config_delivery]
 }
 
 resource "aws_config_configuration_recorder_status" "main" {

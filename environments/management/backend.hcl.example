@@ -1,0 +1,6 @@
+# Copy to backend.hcl and use the state_bucket output from bootstrap.
+bucket       = "my-landing-zone-state"
+key          = "management/terraform.tfstate"
+region       = "eu-west-1"
+encrypt      = true
+use_lockfile = true
